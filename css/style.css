@@ -54,6 +54,7 @@ body:not(.home) #home,body:not(.sim) #sim,body:not(.dash) #dash{display:none}
 #coach{position:absolute;left:14px;top:78px;width:min(330px,42vw);background:#fff;padding:14px 18px 16px;border-radius:3px;pointer-events:none}
 #coach .bar{margin:-14px -18px 12px;height:7px}
 #cstep{font-size:14px;color:var(--soft)}
+#ccount{float:right;font-size:22px;font-weight:800;color:var(--green)}#coach.done h2,#coach.done #chow{color:#7d8a84}
 #coach h2{font-size:23px;line-height:1.12;font-weight:800;margin:2px 0 8px}
 #chow{font-weight:600;font-size:16.5px;line-height:1.4}
 #cwhy{color:var(--soft);font-size:15px;line-height:1.4;margin-top:8px}
