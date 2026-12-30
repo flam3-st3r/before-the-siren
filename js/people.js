@@ -40,8 +40,8 @@ const GL_FX = {
 function personMat(kind, map, normalMap, Un, extra = {}) {
   const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: kind === 'head' ? .56 : kind === 'hair' ? .5 : .82, metalness: 0, normalScale: new THREE.Vector2(1, 1), ...extra });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, Un); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float uBreath,uSwell; uniform vec3 uMouth,uEyeL,uChest;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest=position;{vec3 q=(position-uChest)/vec3(.2,.2,.15);transformed+=normal*uBreath*exp(-dot(q,q)*1.4);${kind === 'head' ? 'vec3 a=(position-uMouth)/vec3(.03,.0145,.026),b=(vec3(abs(position.x),position.yz)-uEyeL-vec3(.002,.0,.012))/vec3(.02,.013,.018);float ey=1.-step(length(vec3(abs(position.x),position.yz)-uEyeL),.0135);transformed+=normal*uSwell*(.0042*exp(-dot(a,a))+.0032*exp(-dot(b,b))*ey);' : ''}}`);
+    Object.assign(s.uniforms, Un); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float uBreath,uSwell,uDent; uniform vec3 uMouth,uEyeL,uChest,uBelly;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest=position;{vec3 q=(position-uChest)/vec3(.2,.2,.15);transformed+=normal*uBreath*exp(-dot(q,q)*1.4);vec3 bl=(position-uBelly)/vec3(.085,.06,.07);transformed-=normal*uDent*exp(-dot(bl,bl));${kind === 'head' ? 'vec3 a=(position-uMouth)/vec3(.03,.0145,.026),b=(vec3(abs(position.x),position.yz)-uEyeL-vec3(.002,.0,.012))/vec3(.02,.013,.018);float ey=1.-step(length(vec3(abs(position.x),position.yz)-uEyeL),.0135);transformed+=normal*uSwell*(.0042*exp(-dot(a,a))+.0032*exp(-dot(b,b))*ey);' : ''}}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + GL_HEAD).replace('#include <map_fragment>', '#include <map_fragment>\n' + GL_FX[kind])
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=roughness;roughnessFactor=mix(roughnessFactor,.5-uPallor*.1,gSk);roughnessFactor=mix(roughnessFactor,.16,gW);roughnessFactor=mix(roughnessFactor,.06,gE);').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif(gH!=0.)normal=bumpy(normal,-vViewPosition,gH);normal=normalize(mix(normal,nonPerturbedNormal,gE));`);
   };
@@ -52,7 +52,7 @@ function personMat(kind, map, normalMap, Un, extra = {}) {
 class Person {
   constructor(P) {
     this.P = P; this.name = P.name; this.obj = new THREE.Group(); this.bones = {}; this.t = rnd(10); this.poses = {}; this.R = {};
-    this.U = { uHives: { value: 0 }, uPallor: { value: 0 }, uCyan: { value: 0 }, uBloodR: { value: 0 }, uWound: { value: V(0, -9, 0) }, uBreath: { value: 0 }, uSwell: { value: 0 }, uSkin: { value: 1 }, uMouth: { value: V() }, uEyeL: { value: V() }, uChest: { value: V(0, 1.2, 0) } };
+    this.U = { uHives: { value: 0 }, uPallor: { value: 0 }, uCyan: { value: 0 }, uBloodR: { value: 0 }, uWound: { value: V(0, -9, 0) }, uBreath: { value: 0 }, uSwell: { value: 0 }, uSkin: { value: 1 }, uMouth: { value: V() }, uEyeL: { value: V() }, uChest: { value: V(0, 1.2, 0) }, uDent: { value: 0 }, uBelly: { value: V(0, -9, 0) } };
     this.breathRate = .27; this.breathAmp = .006; this.wheeze = 0; this.jaw = 0; this.worry = 0; this.pain = 0; this.eyesClosed = 0; this.shake = 0; this.nod = 0; this.mouth = { aa: 0, E: 0, O: 0, U: 0, PP: 0, SS: 0, FF: 0 };
   }
   async build(step) {
@@ -76,10 +76,12 @@ class Person {
       shoulderL: at('chest', [J.upL[0] - .02, J.upL[1], J.upL[2]], [.5, .8, 0]), shoulderR: at('chest', [J.upR[0] + .02, J.upR[1], J.upR[2]], [-.5, .8, 0]), wristL: ['haL', J.haL, [0, 0, 1]], wristR: ['haR', J.haR, [0, 0, 1]], feet: ['ftR', [-.02, .05, 0], [0, -1, 0]],
       thighL: at('thL', [lerp(J.thL[0], J.shL[0], .5), ty, tz('L')], [1, 0, 0]), thighR: at('thR', [lerp(J.thR[0], J.shR[0], .5), ty, tz('R')], [-1, 0, 0])
     };
+    this.U.uBelly.value.set(...this.anchors.belly[1]);
     /* the thigh is not centred on its bone: find its real middle and thickness */
     this.thOff = {}; let rs = 0; for (const s of ['L', 'R']) { const a = [lerp(J['th' + s][0], J['sh' + s][0], .5), ty, tz(s)], x1 = this.skin(a, [1, 0, 0], .13)[0], x0 = this.skin(a, [-1, 0, 0], .13)[0], z1 = this.skin(a, [0, 0, 1], .2)[2], z0 = this.skin(a, [0, 0, -1], .2)[2]; this.thOff[s] = V((x1 + x0) / 2 - a[0], 0, (z1 + z0) / 2 - a[2]); rs += (x1 - x0 + z1 - z0) / 8; } this.R.th = rs;
   }
   axis(y) { const J = this.J, t = clamp((J.thR[1] - y) / (J.thR[1] - J.shR[1])); return [lerp(J.thR[0], J.shR[0], t), y, lerp(J.thR[2], J.shR[2], t)]; } /* middle of the right thigh at height y */
+  outline(y) { const a = this.axis(y), h = (d, n) => this.skin(a, d, n), x1 = h([1, 0, 0], .13)[0], x0 = h([-1, 0, 0], .13)[0], z1 = h([0, 0, 1], .2)[2], z0 = h([0, 0, -1], .2)[2]; return { x: (x1 + x0) / 2, z: (z1 + z0) / 2, rx: (x1 - x0) / 2, rz: (z1 - z0) / 2, front: z1 }; }
   girth(y) { const a = this.axis(y); let s = 0; const n = 14; for (let i = 0; i < n; i++) { const d = [Math.cos(i / n * 6.283), 0, Math.sin(i / n * 6.283)], h = this.skin(a, d, .13); s += Math.hypot(h[0] - a[0], h[2] - a[2]); } return Math.min(s / n, .1); }
   wound(y) { const a = this.axis(y), d = [-.42, 0, 1], p = this.skin(a, d, .25); this.anchors.wound = ['thR', p, d]; this.U.uWound.value.set(...p); return p; }
   fingers() { /* which way each hand points, faces and curls */
@@ -135,6 +137,9 @@ class Person {
     this.nudge('head', noise3(t * .5, 1, 0) * .05 + this.nod * Math.sin(t * 7) * .12 + this.tkA * (noise3(t * 1.9, 4, 2) * .09), noise3(t * .4, 5, 0) * .07 + this.shake * Math.sin(t * 9) * .22 + this.tkA * noise3(t * 1.5, 6, 3) * .1, noise3(t * .3, 9, 0) * .03 + this.tkA * noise3(t * 1.2, 2, 5) * .05);
     for (const S of ['L', 'R']) for (let f = 1; f < 5; f++) this.bones[S + f + '0'] && this.bones[S + f + '0'].quaternion.multiply(_nq.setFromAxisAngle(this.H[S].curl, noise3(t * .6, f * 3, S === 'L' ? 1 : 9) * .09));
     if (this.kickV) { this.nudge('spine', this.kickV * .13); this.nudge('chest', this.kickV * .1); this.nudge('neck', -this.kickV * .12); this.kickV *= Math.exp(-dt * 9); if (Math.abs(this.kickV) < .01) this.kickV = 0; }
+    /* pulled from behind around the waist: hips come back and up onto the toes, the body folds over the fist, the head whips after it */
+    const pl = this.pl = lerp(this.pl || 0, this.pull || 0, Math.min(1, dt * 24)); this.pw = lerp(this.pw || 0, pl, Math.min(1, dt * 9)); this.U.uDent.value = clamp(pl, 0, 1) * .034;
+    if (Math.abs(pl) + Math.abs(this.pw) > .004) { const B = this.bones, a = pl; B.hips.position.z -= a * .075; B.hips.position.y += a * .042; for (const s of ['L', 'R']) { this.nudge('th' + s, -a * .085); this.nudge('ft' + s, a * .37); } this.nudge('spine', a * .2); this.nudge('chest', a * .17); this.nudge('neck', this.pw * .16); this.nudge('head', this.pw * .24 - a * .06); this.nudge('upL', -this.pw * .16, 0, a * .1); this.nudge('upR', -this.pw * .16, 0, -a * .1); }
     /* face */
     this.blink = (this.blink ?? 2) - dt; if (this.blink < -.17) this.blink = rnd(1.4, 4.6); const cl = Math.max(this.eyesClosed, this.blink < 0 ? Math.sin(-this.blink / .17 * Math.PI) : 0), v = this.mouth, u = this.U.uSwell.value;
     if (this.talking) Voice.shape(this, dt); else for (const n in v) v[n] *= Math.exp(-dt * 13);
@@ -154,6 +159,7 @@ const POSES = {
   lie: { p: [0, .128, 1.1], r: [-Math.PI / 2, 0, 0], neck: [.1, 0, 0], leg: { t: [.13, .06, 1.965], k: [.15, 1, 0], f: [-1.3, 0, 0] }, arm: { t: [.36, .05, 1.08], d: [.12, -.02, 1], n: [-.5, -.85, 0], k: [1, .25, 0] } },
   lieup: { p: [0, .128, 1.1], r: [-Math.PI / 2, 0, 0], neck: [.1, 0, 0], leg: { t: [.12, .37, 1.88], k: [.1, 1, 0], f: [-1.05, 0, 0] }, arm: { t: [.36, .05, 1.08], d: [.12, -.02, 1], n: [-.5, -.85, 0], k: [1, .25, 0] } },
   choke: { p: [0, .945, -.01], r: [.08, 0, 0], spine: [.08, 0, 0], chest: [.06, 0, 0], neck: [-.03, 0, 0], leg: { t: [.15, .09, .01], f: [0, 0, 0] }, arm: THROAT },
+  brace: { p: [0, .932, -.05], r: [.17, 0, 0], spine: [.13, 0, 0], chest: [.08, 0, 0], neck: [-.04, 0, 0], leg: { t: [.19, .09, .02], k: [.12, 0, 1], f: [0, 0, 0] }, armL: { ...THROAT, k: [1, .3, .15] }, armR: { rel: 'chest', t: [-.4, 1.27, .27], d: [-.25, .28, .9], n: [.1, -.95, .3], k: [-1, .25, -.2], g: 'clutch' } },
   lean: { p: [0, .915, -.13], r: [.5, 0, 0], spine: [.32, 0, 0], chest: [.2, 0, 0], neck: [-.1, 0, 0], leg: { t: [.16, .09, .02], f: [0, 0, 0] }, arm: THROAT },
   recover: { p: [0, .9, -.1], r: [.42, 0, 0], spine: [.2, 0, 0], neck: [-.1, 0, 0], head: [-.2, 0, 0], leg: { t: [.16, .09, .03], k: [.1, 0, 1], f: [0, 0, 0] }, arm: { t: [.17, .62, .23], d: [-.1, -.7, .6], n: [-.2, -.5, -.8], k: [.8, .1, -.5] } },
   hurt: { p: [0, .128, 0], r: [-Math.PI / 2, 0, 0], neck: [.32, 0, 0], head: [.14, 0, 0], legR: { t: [-.14, .06, .862], k: [-.1, 1, 0], f: [-1.25, 0, 0] }, legL: { t: [.17, .1, .56], k: [.1, 1, 0], f: [-.1, 0, 0] }, armL: { rel: 'spine', t: [.19, 1.06, .2], d: [-.93, -.2, .05], n: [-.05, 0, -1], k: [.9, -.3, -.2], g: 'clutch' }, armR: { t: [-.39, .05, -.12], d: [-.1, -.03, 1], n: [.5, -.85, 0], k: [-1, .25, 0], g: 'fist' } },

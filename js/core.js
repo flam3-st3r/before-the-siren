@@ -12,7 +12,8 @@ const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 const Assets = {
   map: null, u(p) { return this.map?.[p] || p; },
   async load(bar) {
-    let ix; try { const r = await fetch('packs/index.json?v=2'); if (!r.ok) return; ix = await r.json(); } catch { return; } const total = ix.packs.reduce((a, p) => a + p[1], 0); let got = 0; const T = { webp: 'image/webp', mp3: 'audio/mpeg', json: 'application/json', glb: 'model/gltf-binary' };
+    if (/[?&]loose/.test(location.search)) return; /* for work on this PC: use the separate files */
+    let ix; try { const r = await fetch('packs/index.json?v=3'); if (!r.ok) return; ix = await r.json(); } catch { return; } const total = ix.packs.reduce((a, p) => a + p[1], 0); let got = 0; const T = { webp: 'image/webp', mp3: 'audio/mpeg', json: 'application/json', glb: 'model/gltf-binary' };
     const bufs = await Promise.all(ix.packs.map(async ([n]) => { const r = await fetch('packs/' + n); if (!r.ok) throw new Error(n); const rd = r.body.getReader(), c = []; for (; ;) { const { done, value } = await rd.read(); if (done) break; c.push(value); got += value.length; bar && bar(got / total); } return new Blob(c); }));
     this.map = {}; for (const [p, k, a, n] of ix.files) this.map[p] = URL.createObjectURL(bufs[k].slice(a, a + n, T[p.split('.').pop()] || 'application/octet-stream'));
   }

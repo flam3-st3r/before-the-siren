@@ -33,13 +33,17 @@ class Hand {
     const h = this.holder = new THREE.Group(), s = side; h.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, -s), V(0, -1, 0), V(-s, 0, 0))); this.cuff = mk(cuffGeo, Hand.sleeveMat, 0, -.05, 0, h, { rx: Math.PI }); this.cuff.scale.y = .16; h.position.copy(V(0, .066, .026).applyQuaternion(h.quaternion).negate()); this.obj.add(h);
   }
   show(k) { if (!Hands.mesh) return; if (!this.mesh[k]) { this.mesh[k] = new THREE.Mesh(Hands.get(k, this.side), Hand.mat); this.mesh[k].castShadow = this.mesh[k].receiveShadow = true; this.holder.add(this.mesh[k]); } for (const m in this.mesh) this.mesh[m].visible = m === k; }
+  /* hold the visible hand at a place in the world (null: back in your own hand) */
+  snap(p, q) { const h = this.holder; if (!this.base) this.base = { p: h.position.clone(), q: h.quaternion.clone() }; if (!p) { if (this.snapped) { h.position.copy(this.base.p); h.quaternion.copy(this.base.q); this.snapped = false; } return; } this.snapped = true; const w = this.obj.getWorldQuaternion(new THREE.Quaternion()).invert(); h.quaternion.copy(w.clone().multiply(q).multiply(this.base.q)); h.position.copy(this.obj.worldToLocal(p.clone().add(this.base.p.clone().applyQuaternion(q)))); h.updateMatrixWorld(true); }
   sync(dt) { this.obj.getWorldPosition(this.pos); if (dt > 0) { this.vel.lerp(_v1.copy(this.pos).sub(this.prev).divideScalar(dt), .55); } this.prev.copy(this.pos); }
   buzz(a = .5, ms = 40) { try { this.pad?.hapticActuators?.[0]?.pulse(a, ms); } catch { /* no vibration */ } }
 }
 Hand.sleeveMat = paintMat('#24435a', .85); const cuffGeo = lathe([[0, -.012], [.034, -.012], [.039, -.006], [.04, .012], [.046, .5], [.055, 1], [0, 1.02]], 40);
+let desk2 = null; /* second hand on a screen, only for two-handed grips */
 const _v1 = V(), _v2 = V(), _v3 = V(), _q1 = new THREE.Quaternion(), _m1 = new THREE.Matrix4();
-Hand.gloves = on => { Hand.mat = on ? Hands.glove : Hands.bare; for (const h of [...vrHands, desk]) for (const k in h.mesh) h.mesh[k].material = Hand.mat; };
+Hand.gloves = on => { Hand.mat = on ? Hands.glove : Hands.bare; for (const h of [...vrHands, desk, desk2]) for (const k in h.mesh) h.mesh[k].material = Hand.mat; };
 const vrHands = [new Hand(-1), new Hand(1)], desk = new Hand(1); scene.add(desk.obj); desk.obj.visible = false; desk.isDesk = true; desk.cuff.visible = false; const arm = mk(cuffGeo, Hand.sleeveMat, 0, 0, 0, scene); arm.visible = false; arm.frustumCulled = false;
+desk2 = new Hand(-1); desk2.cuff.visible = false; desk2.obj.visible = false; scene.add(desk2.obj);
 const ray = new THREE.Raycaster(), inVR = () => R.xr.isPresenting;
 const hands = () => inVR() ? vrHands : [desk];
 const HOLD = { rod: new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2), palm: new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI / 2) };
@@ -86,7 +90,7 @@ addEventListener('keydown', e => {
 }); addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; }); const keys = {};
 function goTo(st, snap) {
   const to = V(st.p[0], st.h, st.p[1]), d = V(...st.look).sub(to), yaw = Math.atan2(-d.x, -d.z), pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); if (S) S.station = st;
-  if (inVR()) { placeVR(st.p[0], st.p[1], yaw, st.h < 1.2); return; }
+  if (inVR()) { const q = st.vr || st.p, e = V(...(st.vlook || st.look)); placeVR(q[0], q[1], Math.atan2(q[0] - e.x, q[1] - e.z), st.h < 1.2); return; }
   if (snap) { view.pos.copy(to); view.yaw = yaw; view.pitch = pitch; view.t = 1; } else { let y = yaw; while (y - view.yaw > Math.PI) y -= 2 * Math.PI; while (y - view.yaw < -Math.PI) y += 2 * Math.PI; Object.assign(view, { from: view.pos.clone(), to, y0: view.yaw, y1: y, p0: view.pitch, p1: pitch, t: 0 }); }
   hud.stations();
 }
@@ -149,11 +153,14 @@ function vrTick(dt) {
     const ax = h.src?.gamepad?.axes, bt = h.src?.gamepad?.buttons; if (!ax) continue; const sx = ax[2] || 0, sy = ax[3] || 0;
     if (Math.abs(sx) > .7 && Math.abs(sy) < .6) { if (!h.turned) { h.turned = true; const y = new THREE.Euler().setFromQuaternion(cam.getWorldQuaternion(_q1), 'YXZ').y; placeVR(head.x, head.z, y - Math.sign(sx) * Math.PI / 6); } } else if (Math.abs(sx) < .3) h.turned = false;
     if (sy < -.6) { h.tp = true; setRay(c); const v = ray.ray.direction.clone().multiplyScalar(5.2), p = ray.ray.origin.clone(), a = arc.geometry.attributes.position; let hit = null; for (let i = 0; i < 30; i++) { a.setXYZ(i, p.x, p.y, p.z); if (!hit) { v.y -= 9.8 * .04; p.addScaledVector(v, .04); if (p.y <= .02) { p.y = .02; hit = p.clone(); } } } a.needsUpdate = true; arc.visible = true; vr.aim = hit && Math.abs(hit.x) < 4 && Math.abs(hit.z) < 3.8 ? hit : null; spot.visible = !!vr.aim; if (vr.aim) spot.position.copy(vr.aim); }
-    else if (h.tp && sy > -.3) { h.tp = false; arc.visible = spot.visible = false; if (vr.aim) { placeVR(vr.aim.x, vr.aim.z); Snd.cloth(); } vr.aim = null; }
+    else if (h.tp && sy > -.3) { h.tp = false; arc.visible = spot.visible = false; if (vr.aim) { const n = S && S.def.stations.find(s => Math.hypot((s.vr || s.p)[0] - vr.aim.x, (s.vr || s.p)[1] - vr.aim.z) < .42); if (n) goTo(n); else placeVR(vr.aim.x, vr.aim.z); Snd.cloth(); } vr.aim = null; }
     const by = bt && bt[5]?.pressed; if (by && !h.by) vr.kneel = !vr.kneel; h.by = by;
   }
+  /* good places to stand: all of them while you aim, and in Training the one you need next */
+  const need = S && S.live && !S.cert && !S.over ? S.def.where?.(S) : -1; if (S) S.def.stations.forEach((s, i) => { const m = feet[i] ||= footmark(), q = s.vr || s.p, far = Math.hypot(q[0] - head.x, q[1] - head.z) > .5; m.visible = far && (arc.visible || i === need); m.position.set(q[0], .012, q[1]); const e = s.vlook || s.look; m.rotation.y = Math.atan2(q[0] - e[0], q[1] - e[2]); m.children.forEach(c => c.material.color.set(i === need ? '#00c27a' : '#ffffff')); }); for (let i = S ? S.def.stations.length : 0; i < feet.length; i++) feet[i].visible = false;
   cap3.tick(head);
 }
+const feet = []; function footmark() { const g = new THREE.Group(), mt = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .85, depthWrite: false }); g.add(new THREE.Mesh(new THREE.RingGeometry(.27, .3, 56).rotateX(-Math.PI / 2), mt)); for (const s of [-1, 1]) { const f = new THREE.Shape(); f.absellipse(s * .085, .05, .043, .075, 0, 7); g.add(new THREE.Mesh(new THREE.ShapeGeometry(f, 20).rotateX(-Math.PI / 2), mt)); const h = new THREE.Shape(); h.absellipse(s * .08, -.075, .033, .038, 0, 7); g.add(new THREE.Mesh(new THREE.ShapeGeometry(h, 16).rotateX(-Math.PI / 2), mt)); } g.visible = false; scene.add(g); return g; }
 /* ---------- flat panels inside VR ---------- */
 class Panel {
   constructor(w, h, res = 1100) { [this.c, this.x] = canvas(Math.round(w * res), Math.round(h * res)); this.w = this.c.width; this.h = this.c.height; this.t = tex(this.c); this.t.generateMipmaps = true; this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: this.t, toneMapped: false, transparent: true })); this.mesh.visible = false; this.mesh.renderOrder = 20; scene.add(this.mesh); this.btns = []; this.hov = new Map(); panels.push(this); }
@@ -166,7 +173,7 @@ class Panel {
   button(s, x, y, w, h, cb, main) { const b = { x, y, w, h, cb, say: this.say }, on = [...this.hov.values()].some(q => q && q.x === x && q.y === y), c = this.x; this.btns.push(b); c.fillStyle = main ? (on ? '#0a5c40' : '#00784d') : on ? '#cfe5db' : '#eaf1ed'; c.fillRect(x, y, w, h); this.text(s, x + 26, y + h / 2 + 12, 34, 700, main ? '#fff' : '#17211d', w - 40, 1.1); }
   face(p, y = 0) { this.mesh.position.copy(p); const h = cam.getWorldPosition(_v1); this.mesh.lookAt(h.x, lerp(p.y, h.y, .8), h.z); }
 }
-const coach3 = new Panel(.66, .4), talk3 = new Panel(.86, .5), menu3 = new Panel(1.1, .78, 1000), cap3 = new Panel(.86, .1); cap3.mesh.material.opacity = .94;
+const coach3 = new Panel(.7, .5), talk3 = new Panel(.86, .5), menu3 = new Panel(1.1, .78, 1000), cap3 = new Panel(.86, .1); cap3.mesh.material.opacity = .94;
 cap3.tick = head => { const m = cap3.mesh; if (!m.visible) return; if (performance.now() > cap3.until) { m.visible = false; return; } const f = cam.getWorldDirection(_v2); const p = head.clone().addScaledVector(f, 1.25); p.y -= .36; m.position.lerp(p, m.position.distanceTo(p) > 1 ? 1 : .08); m.lookAt(head); };
 const ahead = (dist, side = 0, y = 0) => { const h = cam.getWorldPosition(V()), f = cam.getWorldDirection(V()); f.y = 0; f.normalize(); return h.addScaledVector(f, dist).add(V(-f.z, 0, f.x).multiplyScalar(side)).add(V(0, y, 0)); };
 
@@ -188,19 +195,21 @@ class Session {
   is(id) { return !!this.done[id]; }
   complete(id, q = 1, m = [], note = '') {
     if (this.done[id] || this.over) return; this.done[id] = { t: this.t, q: clamp(q), m, note }; hands().forEach(h => h.buzz(.7, 60));
-    if (!this.cert) { const tx = note || this.def.steps.find(s => s.id === id).done || 'Done.'; Snd.good(); hud.toast(tx, q >= .7 ? 'good' : 'fix'); Voice.say('coach', tx); } this.refresh();
+    if (!this.cert) { const tx = note || this.def.steps.find(s => s.id === id).done || 'Done.'; Snd.good(); if (hud.main) hud.main.done = true; Voice.drop(); Voice.say('coach', tx, { show: () => hud.toast(shown('coach', tx), q >= .7 ? 'good' : 'fix') }); } this.refresh();
   }
-  mistake(text, sev = .12, crit = false) { if (this.over || this.errs.some(e => e.text === text && this.t - e.t < 6)) return; this.errs.push({ t: this.t, text, sev, crit }); hands().forEach(h => h.buzz(1, 160)); if (!this.cert) { Snd.bad(); hud.toast(text, 'bad'); Voice.say('coach', text, { urgent: true }); } }
+  mistake(text, sev = .12, crit = false) { if (this.over || this.errs.some(e => e.text === text && this.t - e.t < 6)) return; this.errs.push({ t: this.t, text, sev, crit }); hands().forEach(h => h.buzz(1, 160)); if (!this.cert) { Snd.bad(); Voice.say('coach', text, { urgent: true, show: () => hud.toast(shown('coach', text), 'bad') }); } }
+  /* the coach counts along; the panel shows this step even if you began before it was explained */
+  count(n) { const s = this.next(); if (s && (!hud.main || hud.main.id !== s.id || hud.main.done)) hud.setMain(s); Voice.say('coach', 'count ' + 'abcde'[n - 1], { urgent: true, show: () => { hud.fb = null; $('#toast').hidden = true; hud.coach(); } }); }
   after(s, fn) { this.timers.push({ at: this.t + s, fn }); }
-  say(who, text) { const w = this.w, p = who === 'pt' ? w.pt : who === 'hp' ? w.hp : null, n = p ? p.name : '911', id = p ? p.P.id : 'call'; this.quiet = 0; Voice.say(id, text, { person: p, phone: !p, at: p ? null : w.hp.at('wristR', V()), if: () => S === this, show: d => hud.caption(n, text, d ? d * 1000 + 500 : undefined) }); }
+  say(who, text, later) { const w = this.w, p = who === 'pt' ? w.pt : who === 'hp' ? w.hp : null, n = p ? p.name : '911', id = p ? p.P.id : 'call'; this.quiet = 0; Voice.say(id, text, { later, person: p, phone: !p, at: p ? null : w.hp.at('wristR', V()), if: () => S === this, show: d => hud.caption(n, shown(id, text), d ? d * 1000 + 500 : undefined) }); }
   ask(who, opts) {
-    if (this.talk) this.talk = null; const o = opts.map(v => ({ ...v })); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+    if (this.talk) this.talk = null; const o = opts.map(v => ({ ...v, t: shown('you', v.t), key: v.t })); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
     o.forEach(v => v.pick = () => { Voice.hush(); this.closeTalk(); hud.caption('You', v.t); v.f(this); this.refresh(); }); this.talk = { who, opts: o }; hud.talk(this.talk);
   }
   closeTalk() { this.talk = null; hud.talk(null); }
   refresh() { hud.coach(); }
   tick(dt) {
-    if (!this.live) return; this.t += dt; for (const q of this.timers.filter(q => q.at <= this.t)) { this.timers.splice(this.timers.indexOf(q), 1); if (!this.over) q.fn(); } if (!this.over) this.def.tick(this, dt); hud.time(); /* people speak up on their own when it is quiet */ this.quiet = Voice.busy() || this.talk ? 0 : (this.quiet || 0) + dt; if (this.quiet > (this.cert ? 7 : 11) && !this.over && this.def.idle) { const L = this.def.idle.filter(l => !this.mem['i' + l[1]] && l[2](this)); if (L.length) { const l = L[Math.floor(Math.random() * L.length)]; this.mem['i' + l[1]] = 1; this.say(l[0], l[1]); } else this.quiet = 0; }
+    if (!this.live) return; this.t += dt; for (const q of this.timers.filter(q => q.at <= this.t)) { this.timers.splice(this.timers.indexOf(q), 1); if (!this.over) q.fn(); } if (!this.over) this.def.tick(this, dt); hud.time(); if (!this.over) hud.explain(dt); /* people speak up on their own when it is quiet */ this.quiet = Voice.busy() || this.talk ? 0 : (this.quiet || 0) + dt; if (this.quiet > (this.cert ? 7 : 11) && !this.over && this.def.idle) { const L = this.def.idle.filter(l => !this.mem['i' + l[1]] && l[2](this)); if (L.length) { const l = L[Math.floor(Math.random() * L.length)]; this.mem['i' + l[1]] = 1; this.say(l[0], l[1]); } else this.quiet = 0; }
   }
   async skip(text, fn) { this.live = false; this.closeTalk(); hands().forEach(drop); await fadeTo(1, 700); $('#jump').textContent = text; $('#jump').hidden = false; hud.caption('', text, 3000); Voice.stop(); Voice.say('coach', 'five minutes later'); fn(); await new Promise(r => setTimeout(r, 1900)); $('#jump').hidden = true; await fadeTo(0, 700); this.live = true; this.refresh(); }
   score() {
@@ -210,7 +219,7 @@ class Session {
   async finish(ok, line) {
     if (this.over) return; this.over = true; this.closeTalk(); if (ok) Snd.siren(); this.lost = !ok; const s = this.score(), miss = s.rows.some(r => r.crit && r.t === null), bad = this.errs.some(e => e.crit), total = ok ? s.total : Math.min(s.total, 49);
     this.rec = { v: 1, when: this.when, scen: this.id, mode: this.mode, input: this.input, dur: +this.t.toFixed(1), ok, line, score: total, tech: s.tech, resp: s.resp, safe: s.safe, pass: this.cert && ok && !miss && !bad && total >= PASS, miss, bad, fps: this.input === 'VR' && pace.time > 3 ? Math.round(pace.all / pace.time) : null, steps: s.rows, errs: this.errs.map(e => ({ t: +e.t.toFixed(1), text: e.text, crit: e.crit })), extra: this.def.extra?.(this) || [] };
-    Store.add(this.rec); hud.coach(); Voice.say('coach', !ok ? 'result lost' : !this.cert ? 'result train' : this.rec.pass ? 'result pass' : 'result miss'); hud.caption('', line, 5200); await new Promise(r => setTimeout(r, 5200)); if (S !== this) return; this.live = false; Snd.stopAll(); if (inVR()) menuVR('result', this.rec); else App.results(this.rec);
+    Store.add(this.rec); hud.coach(); Voice.drop(); Voice.say('coach', line, { show: () => hud.caption('', shown('coach', line), 5200) }); Voice.say('coach', !ok ? 'result lost' : !this.cert ? 'result train' : this.rec.pass ? 'result pass' : 'result miss'); await new Promise(r => setTimeout(r, 7000)); if (S !== this) return; this.live = false; Snd.stopAll(); if (inVR()) menuVR('result', this.rec); else App.results(this.rec);
   }
 }
 const PASS = 80;
@@ -218,19 +227,28 @@ const PASS = 80;
 /* ---------- on-screen display (and its VR twin) ---------- */
 const hud = {
   time() { const s = fmtT(S.t); if (this._t !== s) { this._t = s; $('#clock').textContent = s; } },
-  toast(t, k) { const e = $('#toast'); e.textContent = t; e.className = k; e.hidden = false; clearTimeout(this.tt); this.tt = setTimeout(() => e.hidden = true, 4200); this.fb = { t, k, at: performance.now() }; if (inVR()) this.coach(); },
+  toast(t, k) { const e = $('#toast'); e.textContent = t; e.className = k; e.hidden = false; clearTimeout(this.tt); this.tt = setTimeout(() => { e.hidden = true; this.fb = null; this.coach(); }, 3800); this.fb = { t, k }; this.coach(); },
+  /* no progress for a while: the coach adds the reason, and only then it appears in the panel */
+  explain(dt) { const m = this.main; if (!m || m.done || m.why || m.asked || Voice.busy() || S.talk) { this.idle = 0; return; } this.idle = (this.idle || 0) + dt; if (this.idle < 6.5) return; m.asked = true; Voice.say('coach', stepKey(S.id, m.id, 'why'), { step: true, if: () => this.main === m && !m.done, show: () => { m.why = shown('coach', stepKey(S.id, m.id, 'why')); this.coach(); } }); },
   caption(who, t, ms) { const e = $('#caption'); e.replaceChildren(); if (who) { const b = document.createElement('b'); b.textContent = who; e.append(b, ' '); } e.append(t); e.hidden = false; clearTimeout(this.ct); const d = ms || 2200 + t.length * 45; this.ct = setTimeout(() => e.hidden = true, d); if (inVR()) { cap3.set((x, w, h, p) => { x.fillStyle = '#13201b'; x.fillRect(0, 0, w, h); x.font = '700 32px Overpass, Arial'; let s = 32; const f = (who ? who + ': ' : '') + t; while (x.measureText(f).width > w - 50 && s > 17) x.font = `700 ${--s}px Overpass, Arial`; x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(f, w / 2, h / 2 + s * .35); x.textAlign = 'left'; }); cap3.until = performance.now() + d; } },
   stations() { const n = $('#stations'); if (!S) return; n.replaceChildren(...S.def.stations.map((s, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = s.n; b.title = `Key ${i + 1}`; b.setAttribute('aria-pressed', S.station === s); b.onclick = () => goTo(s); return b; })); },
   talk(q) {
-    const e = $('#talk'); e.hidden = !q; if (!q) { talk3.hide(); return; } $('#talkwho').textContent = 'Say to ' + q.who; $('#talklist').replaceChildren(...q.opts.map((o, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${i + 1}. ${o.t}`; b.onclick = o.pick; b.onpointerenter = () => Voice.read(o.t); b.onpointerleave = () => Voice.hush(); return b; }));
-    if (inVR()) { talk3.set((x, w, h, p) => { x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 84); p.text('Say to ' + q.who, 34, 56, 38, 800, '#fff'); q.opts.forEach((o, i) => { p.say = o.t; p.button(o.t, 30, 106 + i * 144, w - 60, 128, o.pick); }); p.say = null; }); talk3.face(ahead(.95, 0, -.12)); }
+    const e = $('#talk'); e.hidden = !q; if (!q) { talk3.hide(); return; } $('#talkwho').textContent = 'Say to ' + q.who; $('#talklist').replaceChildren(...q.opts.map((o, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${i + 1}. ${o.t}`; b.onclick = o.pick; b.onpointerenter = () => Voice.read(o.key); b.onpointerleave = () => Voice.hush(); return b; }));
+    if (inVR()) { talk3.set((x, w, h, p) => { x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 84); p.text('Say to ' + q.who, 34, 56, 38, 800, '#fff'); q.opts.forEach((o, i) => { p.say = o.key; p.button(o.t, 30, 106 + i * 144, w - 60, 128, o.pick); }); p.say = null; }); talk3.face(ahead(.95, 0, -.12)); }
   },
+  setMain(s) { const all = S.steps(), t = shown('coach', stepKey(S.id, s.id, inVR() ? 'vr' : 'screen')), c = t.search(/[.!?] /) + 1; this.main = { id: s.id, n: all.indexOf(s) + 1, of: all.length, head: c > 0 ? t.slice(0, c) : t, rest: c > 0 ? t.slice(c + 1).trim() : '', why: '' }; },
+  /* the panel: always the words the coach is saying, changing at the moment they are said */
   coach() {
-    const e = $('#coach'); if (!S) { e.hidden = true; coach3.hide(); return; } const t = !S.cert && !S.over && S.live, s = t && !S.mem.wait && S.next(); e.hidden = !s; $('#held').hidden = !desk.held || inVR(); if (desk.held) { $('#heldname').textContent = desk.held.name; const u = S.def.useLabel?.(S, desk.held); $('#usebtn').hidden = !u; if (u) $('#usebtn').textContent = u + ' (E)'; }
-    if (!s) { coach3.hide(); return; } const how = inVR() ? s.vr : s.desk, h = typeof how === 'function' ? how(S) : how, all = S.steps(), i = all.indexOf(s);
-    $('#cstep').textContent = `Step ${i + 1} of ${all.length}`; $('#ctitle').textContent = s.label; $('#chow').textContent = h; $('#cwhy').textContent = s.why; $('#cbar').style.width = i / all.length * 100 + '%';
-    if (this.spoken !== S.when + s.id) { this.spoken = S.when + s.id; const me = S; Voice.say('coach', `step ${S.id} ${s.id} ${inVR() ? 'vr' : 'screen'}`, { step: true, if: () => S === me && S.live && S.next() === s }); }
-    if (inVR()) { const fb = this.fb && performance.now() - this.fb.at < 4500 ? this.fb : null; coach3.set((x, w, hh, p) => { x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 14); x.fillStyle = '#ff6a2b'; x.fillRect(0, 0, w * i / all.length, 14); p.text(`Step ${i + 1} of ${all.length}`, 34, 62, 26, 600, '#4b5a54'); let y = p.text(s.label, 34, 112, 44, 800); y = p.text(h, 34, y + 4, 30, 600); p.text(s.why, 34, y + 8, 25, 500, '#4b5a54'); if (fb) { x.fillStyle = fb.k === 'bad' ? '#b3261e' : fb.k === 'fix' ? '#8a5200' : '#00784d'; x.fillRect(0, hh - 76, w, 76); p.text(fb.t, 34, hh - 32, 24, 700, '#fff', w - 60, 1.1); } }); const c = W.pt.at(S.def.look || 'breast', V()), hd = cam.getWorldPosition(V()), d = c.clone().sub(hd); d.y = 0; const L = d.length(); d.normalize(); coach3.face(hd.clone().addScaledVector(d, clamp(L + .15, .85, 1.35)).add(V(d.z, 0, -d.x).multiplyScalar(.62)).setY(clamp(hd.y - .02, .75, 1.65))); if (fb) { clearTimeout(this.ft); this.ft = setTimeout(() => S && this.coach(), 4600); } }
+    const e = $('#coach'); if (!S) { this.main = null; e.hidden = true; coach3.hide(); return; } $('#held').hidden = !desk.held || inVR(); if (desk.held) { $('#heldname').textContent = desk.held.name; const u = S.def.useLabel?.(S, desk.held); $('#usebtn').hidden = !u; if (u) $('#usebtn').textContent = u + ' (E)'; }
+    const on = !S.cert && !S.over && S.live, s = on && !S.mem.wait && S.next(), all = S.steps();
+    if (s && this.spoken !== S.when + s.id) { this.spoken = S.when + s.id; const me = S, key = stepKey(S.id, s.id, inVR() ? 'vr' : 'screen'); Voice.say('coach', key, { step: true, if: () => S === me && S.live && S.next() === s, show: () => { this.setMain(s); this.fb = null; $('#toast').hidden = true; this.coach(); } }); }
+    const m = on && this.main, f = this.fb; if (!m) { e.hidden = true; coach3.hide(); return; } const cnt = s && s.id === m.id && !m.done && s.count ? `${S.mem.n} of 5` : '';
+    e.hidden = false; $('#cstep').textContent = m.done ? `Step ${m.n} done` : `Step ${m.n} of ${m.of}`; $('#ctitle').textContent = m.head; $('#chow').textContent = m.rest; $('#ccount').textContent = cnt; $('#cwhy').textContent = m.why; $('#cbar').style.width = (m.n - (m.done ? 0 : 1)) / m.of * 100 + '%'; e.classList.toggle('done', !!m.done);
+    if (!inVR()) return; coach3.set((x, w, hh, p) => {
+      x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 14); x.fillStyle = '#ff6a2b'; x.fillRect(0, 0, w * (m.n - (m.done ? 0 : 1)) / m.of, 14); const c1 = m.done ? '#7d8a84' : '#17211d'; p.text(m.done ? `Step ${m.n} done` : `Step ${m.n} of ${m.of}`, 34, 60, 26, 600, '#4b5a54'); if (cnt) { x.textAlign = 'right'; p.text(cnt, w - 34, 66, 40, 800, '#00784d', 900); x.textAlign = 'left'; }
+      const size = m.rest.length + m.why.length > 190 ? 27 : m.rest.length > 110 ? 30 : 34; let y = p.text(m.head, 34, 112, 42, 800, c1); y = p.text(m.rest, 34, y + 2, size, 600, c1, undefined, 1.26); if (m.why) p.text(m.why, 34, y + 8, Math.min(size, 28), 500, '#4b5a54', undefined, 1.24);
+      if (f) { x.fillStyle = f.k === 'bad' ? '#b3261e' : f.k === 'fix' ? '#8a5200' : '#00784d'; x.fillRect(0, hh - 80, w, 80); p.text(f.t, 34, hh - (x.measureText(f.t).width > w ? 46 : 30), f.t.length > 46 ? 24 : 32, 700, '#fff', w - 60, 1.12); }
+    }); const c = W.pt.at(S.def.look || 'breast', V()), hd = cam.getWorldPosition(V()), d = c.clone().sub(hd); d.y = 0; const L = d.length(); d.normalize(); coach3.face(hd.clone().addScaledVector(d, clamp(L + .15, .85, 1.35)).add(V(d.z, 0, -d.x).multiplyScalar(.62)).setY(clamp(hd.y - .02, .75, 1.65)));
   },
   hover() { const e = $('#tip'), o = M.over; let t = ''; if (S && S.live && !S.over && !inVR() && !M.look && M.seen && !S.talk) { if (o?.item) t = o.item.name; else if (o?.hot) t = o.hot.name; else if (o?.body) t = o.body.person === W.hp ? W.hp.name : S.def.zone?.(o.body) || W.pt.name; } if (t) { if (e.textContent !== t) e.textContent = t; e.style.transform = `translate(${M.px + 16}px,${M.py + 18}px)`; } e.hidden = !t; el.style.cursor = t ? 'pointer' : M.look ? 'grabbing' : App.view === 'sim' ? 'grab' : 'default'; }
 };
@@ -240,12 +258,12 @@ function menuVR(page, rec) {
   coach3.hide(); talk3.hide(); cap3.hide(); menu3.set((x, w, h, p) => {
     x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 120);
     if (page === 'result') {
-      const D = SCEN[rec.scen]; p.text(rec.mode === 'cert' ? (rec.pass ? 'Certified' : 'Not certified yet') : 'Training complete', 40, 80, 56, 800, '#fff'); p.text(String(rec.score), 40, 300, 170, 800, '#17211d'); p.text('out of 100', 44, 345, 30, 600, '#4b5a54'); p.text(D.name + ', ' + fmtT(rec.dur), 44, 390, 26, 600, '#4b5a54', 300); if (rec.fps) p.text(rec.fps + ' frames per second', 44, 470, 24, 600, '#4b5a54', 300);
+      const D = SCEN[rec.scen]; p.text(shown('coach', !rec.ok ? 'result lost' : rec.mode !== 'cert' ? 'result train' : rec.pass ? 'result pass' : 'result miss').split(/(?<=[.!]) /)[0].replace('.', ''), 40, 80, 56, 800, '#fff'); p.text(String(rec.score), 40, 300, 170, 800, '#17211d'); p.text('out of 100', 44, 345, 30, 600, '#4b5a54'); p.text(D.name + ', ' + fmtT(rec.dur), 44, 390, 26, 600, '#4b5a54', 300); if (rec.fps) p.text(rec.fps + ' frames per second', 44, 470, 24, 600, '#4b5a54', 300);
       [['Technique', rec.tech], ['Response time', rec.resp], ['Safety', rec.safe]].forEach(([n, v], i) => { const y = 170 + i * 74; p.text(n, 390, y + 24, 30, 700); x.fillStyle = '#dfe8e3'; x.fillRect(620, y, 330, 28); x.fillStyle = v >= 80 ? '#00784d' : v >= 50 ? '#c77700' : '#c22f22'; x.fillRect(620, y, 330 * v / 100, 28); p.text(v, 970, y + 25, 30, 800); });
       const weak = rec.steps.filter(s => s.t === null || s.q < .7 || s.r < .6).slice(0, 3); p.text(weak.length ? 'Practise next' : 'Every step was on time and accurate.', 390, 430, 30, 800); weak.forEach((s, i) => p.text(s.label + (s.t === null ? ': missed' : s.q < .7 ? ': technique' : ': too slow'), 390, 474 + i * 42, 27, 600)); 
       p.button('Try again', 40, h - 130, 300, 96, () => App.start(rec.scen, rec.mode), true); p.button('Choose another', 360, h - 130, 330, 96, () => menuVR('home')); p.button('Leave VR', 710, h - 130, 250, 96, () => R.xr.getSession()?.end());
     } else if (page === 'ready') {
-      p.text(App.mode === 'cert' ? 'Certification' : 'Training', 40, 80, 56, 800, '#fff'); let y = p.text(S.cert ? 'Someone needs help. You get no hints and no second try. The clock starts when you press Begin.' : S.def.intro, 40, 200, 40, 600, '#17211d', w - 80); p.text('Trigger: talk, press, choose. Grip: pick up and hold. Stick: move and turn. Upper button (B or Y): kneel.', 40, y + 40, 32, 600, '#4b5a54', w - 80); p.button('Begin', 40, h - 150, 340, 110, () => App.begin(), true); p.button('Back', 400, h - 150, 240, 110, () => menuVR('home'));
+      p.text(App.mode === 'cert' ? 'Certification' : 'Training', 40, 80, 56, 800, '#fff'); let y = p.text(shown('coach', S.cert ? 'intro cert' : 'intro ' + S.id), 40, 200, 40, 600, '#17211d', w - 80); p.text('Trigger: talk, press, choose. Grip: pick up and hold. Stick: move and turn. Upper button (B or Y): kneel.', 40, y + 40, 32, 600, '#4b5a54', w - 80); p.button('Begin', 40, h - 150, 340, 110, () => App.begin(), true); p.button('Back', 400, h - 150, 240, 110, () => menuVR('home'));
     } else {
       p.text('Before the Siren', 40, 80, 56, 800, '#fff'); p.button('Training', 40, 150, 480, 92, () => { App.mode = 'training'; p.draw(); }, App.mode !== 'cert'); p.button('Certification', 540, 150, 480, 92, () => { App.mode = 'cert'; p.draw(); }, App.mode === 'cert');
       Object.keys(SCEN).forEach((k, i) => p.button(SCEN[k].name + ', ' + SCEN[k].place.toLowerCase(), 40, 280 + i * 104, w - 80, 92, () => App.start(k, App.mode))); p.button('Random emergency', 40, 280 + 312, w - 80, 92, () => App.start('any', App.mode));

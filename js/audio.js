@@ -55,8 +55,10 @@ const Voice = {
   async get(id) { if (this.dec[id]) return this.dec[id]; if (!(id in this.len) || !Snd.ctx) return null; try { const a = this.raw[id] || await (await fetch(Assets.u(`audio/voice/${id}.mp3`))).arrayBuffer(); return this.dec[id] = await Snd.ctx.decodeAudioData(a.slice(0)); } catch { return null; } },
   /* o: person who speaks, urgent (cut in), if (still wanted?), show (called as it starts), phone */
   say(who, text, o = {}) {
-    const it = { id: vid(who, text), who, text, ...o }; if (o.urgent) { this.q = this.q.filter(x => x.who !== 'coach'); this.cut(); this.q.unshift(it); } else if (who !== 'coach') { /* people answer before the coach goes on */ let i = this.q.findIndex(x => x.who === 'coach'); if (i < 0) i = this.q.length; this.q.splice(i, 0, it); } else { if (o.step) this.q = this.q.filter(x => !x.step); this.q.push(it); if (this.q.length > 6) this.q.splice(this.q.findIndex(x => x.who === 'coach'), 1); } this.next();
+    const it = { id: vid(who, text), who, text, ...o }; if (o.urgent) { this.q = this.q.filter(x => x.who !== 'coach'); this.cut(); this.q.unshift(it); } else if (who !== 'coach') { /* people answer before the coach goes on */ let i = this.q.findIndex(x => x.who === 'coach'); if (i < 0 || o.later) i = this.q.length; this.q.splice(i, 0, it); } else { if (o.step) this.q = this.q.filter(x => !x.step); this.q.push(it); if (this.q.length > 6) this.q.splice(this.q.findIndex(x => x.who === 'coach'), 1); } this.next();
   },
+  /* the step is done: what the coach was still saying about it is old news */
+  drop() { this.q = this.q.filter(x => !x.step); if (this.now?.step) { this.cut(); setTimeout(() => this.next(), 60); } },
   busy() { return !!this.now || this.q.length > 0; },
   async next() {
     if (this.now || !this.q.length) return; const it = this.now = this.q.shift(); if (it.if && !it.if()) { this.now = null; return this.next(); } const b = this.on && Snd.on ? await this.get(it.id) : null; if (this.now !== it) return; it.show && it.show(b ? b.duration : null);
