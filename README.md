@@ -18,9 +18,9 @@ The Quest browser only allows VR on a secure (`https`) address. GitHub Pages giv
 4. In the Quest, open **Browser** and go to `https://YOUR-GITHUB-NAME.github.io/before-the-siren/`.
 5. Wait until all three scenes are ready, then press **Start in VR** and allow VR if asked.
 
-On a Quest the page switches to a lighter version by itself: simpler furniture and clothes, smaller textures, and shadows that update less often. After each VR run the result shows the average frames per second. 72 is the goal. Add `?quest` to the address on a PC to see the lighter version there.
+On a Quest the page switches to a lighter version by itself. After each VR run the result shows the average frames per second. 72 is the goal. Add `?quest` to the address on a PC to see the lighter version there.
 
-It needs internet every time you open it, because the 3D library (three.js 0.170.0) and the font come from the web.
+It needs internet every time you open it: the first load is about 33 MB, and the 3D library, the font and the sound effects come from other sites.
 
 ## Controls
 
@@ -57,8 +57,12 @@ In Certification Mode the patient gets worse until you act, and details change e
 
 Target times, score weights and how fast each patient gets worse are design choices for the simulation, not medical limits. Ask a certified first aid instructor to check it before you use it to teach. It does not replace a certified course.
 
+## Voices
+
+Every line is spoken and shown as text. Point at an answer to hear it read aloud. The Voice button turns speech off.
+
 ## Files
 
-`js/core.js` shapes, textures, sound. `js/people.js` characters. `js/world.js` rooms and equipment. `js/sim.js` hands, VR, scoring. `js/scenarios.js` the three emergencies. `js/dashboard.js` saved runs and charts. `js/app.js` menu.
+`js/core.js` shapes, textures, loading. `js/lines.js` every spoken line. `js/audio.js` voices and sounds. `js/people.js` characters, poses, faces, hands. `js/world.js` equipment. `js/rooms.js` the three rooms. `js/sim.js` VR, scoring. `js/scenarios.js` the three emergencies. `js/dashboard.js` saved runs and charts. `js/app.js` menu. `packs/` holds all models, pictures and voices.
 
-All models, textures and sounds are made by this code. No asset packs are used.
+See `CREDITS.md` for what was made by others.
