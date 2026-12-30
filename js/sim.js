@@ -4,7 +4,6 @@ const R = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: true, powerPr
 R.toneMapping = THREE.ACESFilmicToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = LITE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; R.setPixelRatio(Math.min(devicePixelRatio, 2));
 R.xr.enabled = true; R.xr.setReferenceSpaceType('local-floor'); R.xr.setFoveation(1);
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .03, 40), rig = new THREE.Group(); rig.add(cam); scene.add(rig);
-scene.environment = new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(), .03).texture;
 const sun = new THREE.DirectionalLight('#fff', 2), fill = new THREE.HemisphereLight('#fff', '#888', 1); sun.castShadow = true; sun.shadow.mapSize.setScalar(LITE ? 1024 : 2048); if (LITE) sun.shadow.autoUpdate = false;
 Object.assign(sun.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: .5, far: 11 }); sun.shadow.normalBias = .014; sun.shadow.bias = -.0003; sun.shadow.radius = 5; scene.add(sun, sun.target, fill);
 const fade = new THREE.Mesh(new THREE.SphereGeometry(.4, 24, 16), new THREE.MeshBasicMaterial({ color: '#0d1512', transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false })); fade.renderOrder = 900; fade.visible = false; cam.add(fade);
@@ -14,18 +13,18 @@ const fadeTo = async (v, ms) => { const a = fade.material.opacity, t0 = performa
 const worlds = {};
 async function loadWorld(id, note) {
   if (worlds[id]) return worlds[id];
-  const D = SCEN[id], w = { id, g: new THREE.Group(), items: {}, hots: [] }; let n = 0; const step = () => note && note(++n / 13);
-  step(); await new Promise(r => setTimeout(r, 20)); PLACES[D.world](w.g, w); mergeStatic(w.g, [w.clock, w.stop, w.blade, ...(w.flames || [])]); step(); await new Promise(r => setTimeout(r));
+  const D = SCEN[id], w = { id, g: new THREE.Group(), items: {}, hots: [] }; let n = 0; const step = () => note && note(Math.min(1, ++n / 7));
+  step(); await new Promise(r => setTimeout(r, 20)); await PLACES[D.world](w.g, w); w.envTex = await envMap(w.hdr); mergeStatic(w.g, [w.clock, w.stop, w.blade, ...(w.flames || [])]); step(); await new Promise(r => setTimeout(r));
   w.pt = await new Person(CAST[D.patient]).build(step); w.hp = await new Person(CAST[D.helper]).build(step);
   w.g.add(w.pt.obj, w.hp.obj); w.pt.obj.position.set(...D.patientAt); w.hp.obj.position.set(...D.helperAt); w.hp.obj.rotation.y = D.helperYaw;
-  w.phone = GEAR.phone(); w.hp.bones.haR.add(w.phone); { const M = new THREE.Matrix4().makeBasis(armDir(-1).cross(palmN(-1)).negate(), armDir(-1), palmN(-1).negate()); M.setPosition(armDir(-1).multiplyScalar(.075).addScaledVector(palmN(-1), .034)); w.phone.applyMatrix4(M); }
-  D.build(w); worlds[id] = w; w.g.visible = false; scene.add(w.g); resetWorld(w); return w;
+  w.phone = GEAR.phone(); w.hp.bones.haR.add(w.phone); { const h = w.hp.H.R, M = new THREE.Matrix4().makeBasis(h.d.clone().cross(h.n).normalize(), h.d, h.n); M.setPosition(h.d.clone().multiplyScalar(.075).addScaledVector(h.n, .032)); w.phone.applyMatrix4(M); }
+  await D.build(w); worlds[id] = w; w.g.visible = false; scene.add(w.g); resetWorld(w); return w;
 }
 function addItem(w, id, obj, name, p, r = [0, 0, 0], o = {}) { const it = { id, obj, name, r: o.r || .07, home: { p: V(...p), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)) }, hold: o.hold || 'palm', off: o.off || .02, ...o }; obj.traverse(m => m.userData.item = it); w.g.add(obj); w.items[id] = it; it.w = w; return it; }
 function sendHome(it) { it.w.g.attach(it.obj); it.obj.position.copy(it.home.p); it.obj.quaternion.copy(it.home.q); it.obj.scale.setScalar(1); it.held = null; it.used = false; it.obj.visible = true; }
-function resetWorld(w) { const D = SCEN[w.id]; Object.values(w.items).forEach(sendHome); w.phone.visible = false; for (const p of [w.pt, w.hp]) { Object.values(p.U).forEach(u => { if (typeof u.value === 'number') u.value = 0; }); Object.assign(p, { wheeze: 0, jaw: 0, breathRate: .27, breathAmp: .006, eyesClosed: 0, shake: 0, nod: 0, talk: 0, worry: 0 }); } w.hp.set('worried'); D.reset(w); }
+function resetWorld(w) { const D = SCEN[w.id]; Object.values(w.items).forEach(sendHome); w.phone.visible = false; for (const p of [w.pt, w.hp]) { Object.values(p.U).forEach(u => { if (typeof u.value === 'number') u.value = 0; }); Object.assign(p, { wheeze: 0, jaw: 0, breathRate: .27, breathAmp: .006, eyesClosed: 0, shake: 0, nod: 0, pain: 0, worry: 0, talking: false }); } w.hp.set('worried'); D.reset(w); }
 let W = null;
-function showWorld(w) { if (W && W !== w) W.g.visible = false; W = w; w.g.visible = true; sun.color.set(w.sun[0]); sun.intensity = w.sun[1]; sun.position.set(...w.sun[2]).multiplyScalar(1.15); sun.target.position.set(...w.sun[3]); fill.color.set(w.fill[0]); fill.groundColor.set(w.fill[1]); fill.intensity = w.fill[2]; scene.environmentIntensity = w.env; R.toneMappingExposure = w.exp; scene.background = new THREE.Color(w.bg); }
+function showWorld(w) { if (W && W !== w) W.g.visible = false; W = w; w.g.visible = true; sun.color.set(w.sun[0]); sun.intensity = w.sun[1]; sun.position.set(...w.sun[2]).multiplyScalar(1.15); sun.target.position.set(...w.sun[3]); fill.color.set(w.fill[0]); fill.groundColor.set(w.fill[1]); fill.intensity = w.fill[2]; scene.environment = w.envTex; scene.environmentIntensity = w.env * .5 / Math.max(.02, w.envTex.userData.avg); R.toneMappingExposure = w.exp; scene.background = new THREE.Color(w.bg); }
 
 /* ---------- hands ---------- */
 class Hand {
@@ -33,14 +32,13 @@ class Hand {
     this.side = side; this.obj = new THREE.Group(); this.mesh = {}; this.pos = V(); this.prev = V(); this.vel = V(); this.grip = this.trig = false; this.held = null;
     const h = this.holder = new THREE.Group(), s = side; h.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 0, -s), V(0, -1, 0), V(-s, 0, 0))); this.cuff = mk(cuffGeo, Hand.sleeveMat, 0, -.05, 0, h, { rx: Math.PI }); this.cuff.scale.y = .16; h.position.copy(V(0, .066, .026).applyQuaternion(h.quaternion).negate()); this.obj.add(h);
   }
-  show(k) { if (!this.mesh[k]) { this.mesh[k] = handMesh(k, this.side, Hand.mat); this.holder.add(this.mesh[k]); } for (const m in this.mesh) this.mesh[m].visible = m === k; }
+  show(k) { if (!Hands.mesh) return; if (!this.mesh[k]) { this.mesh[k] = new THREE.Mesh(Hands.get(k, this.side), Hand.mat); this.mesh[k].castShadow = this.mesh[k].receiveShadow = true; this.holder.add(this.mesh[k]); } for (const m in this.mesh) this.mesh[m].visible = m === k; }
   sync(dt) { this.obj.getWorldPosition(this.pos); if (dt > 0) { this.vel.lerp(_v1.copy(this.pos).sub(this.prev).divideScalar(dt), .55); } this.prev.copy(this.pos); }
   buzz(a = .5, ms = 40) { try { this.pad?.hapticActuators?.[0]?.pulse(a, ms); } catch { /* no vibration */ } }
 }
 Hand.sleeveMat = paintMat('#24435a', .85); const cuffGeo = lathe([[0, -.012], [.034, -.012], [.039, -.006], [.04, .012], [.046, .5], [.055, 1], [0, 1.02]], 40);
 const _v1 = V(), _v2 = V(), _v3 = V(), _q1 = new THREE.Quaternion(), _m1 = new THREE.Matrix4();
-const handU = { uHives: { value: 0 }, uPallor: { value: 0 }, uCyan: { value: 0 }, uBloodR: { value: 0 }, uWound: { value: V(0, -9, 0) }, uBreath: { value: 0 }, uSwell: { value: 0 } };
-Hand.mat = charMat('skin', '#c98f6c', handU); Hand.bare = new THREE.Color('#c98f6c'); Hand.glove = new THREE.Color('#2a68c0');
+Hand.gloves = on => { Hand.mat = on ? Hands.glove : Hands.bare; for (const h of [...vrHands, desk]) for (const k in h.mesh) h.mesh[k].material = Hand.mat; };
 const vrHands = [new Hand(-1), new Hand(1)], desk = new Hand(1); scene.add(desk.obj); desk.obj.visible = false; desk.isDesk = true; desk.cuff.visible = false; const arm = mk(cuffGeo, Hand.sleeveMat, 0, 0, 0, scene); arm.visible = false; arm.frustumCulled = false;
 const ray = new THREE.Raycaster(), inVR = () => R.xr.isPresenting;
 const hands = () => inVR() ? vrHands : [desk];
@@ -48,7 +46,7 @@ const HOLD = { rod: new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI
 function grab(h, it) {
   if (h.held) drop(h); if (it.held) it.held.held = null; it.held = h; h.held = it; h.obj.add(it.obj);
   const q = HOLD[it.hold].clone(); if (it.hold === 'palm' && h.side < 0) q.invert(); it.obj.quaternion.copy(q); it.obj.position.set(it.hold === 'palm' ? -h.side * it.off : 0, 0, 0); if (it.gripAt) it.obj.position.add(_v1.copy(it.gripAt).applyQuaternion(q).negate());
-  h.buzz(.4, 30); Snd.cloth(); if (S) { S.def.grab?.(S, it, h); S.refresh(); }
+  h.buzz(.4, 30); Snd.cloth(h.pos); if (S) { S.def.grab?.(S, it, h); S.refresh(); }
 }
 function drop(h) { const it = h.held; if (!it) return; h.held = null; it.held = null; if (S && S.def.drop?.(S, it, h)) return; sendHome(it); S && S.refresh(); }
 
@@ -160,12 +158,12 @@ function vrTick(dt) {
 class Panel {
   constructor(w, h, res = 1100) { [this.c, this.x] = canvas(Math.round(w * res), Math.round(h * res)); this.w = this.c.width; this.h = this.c.height; this.t = tex(this.c); this.t.generateMipmaps = true; this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: this.t, toneMapped: false, transparent: true })); this.mesh.visible = false; this.mesh.renderOrder = 20; scene.add(this.mesh); this.btns = []; this.hov = new Map(); panels.push(this); }
   at(uv) { const x = uv.x * this.w, y = (1 - uv.y) * this.h; return this.btns.find(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) || null; }
-  setHover(c, b) { if (this.hov.get(c) !== b) { this.hov.set(c, b); this.draw(); if (b) c.hand.buzz(.12, 10); } }
+  setHover(c, b) { const a = this.hov.get(c), same = a && b ? a.x === b.x && a.y === b.y : a === b || (!a && !b); if (same) return; this.hov.set(c, b); this.draw(); if (b) c.hand.buzz(.12, 10); if (b?.say) Voice.read(b.say); else if (a?.say) Voice.hush(); }
   set(fn) { this.fn = fn; this.hov.clear(); this.draw(); this.mesh.visible = inVR(); }
   hide() { this.mesh.visible = false; }
   draw() { const x = this.x; x.clearRect(0, 0, this.w, this.h); this.btns = []; x.fillStyle = '#ffffff'; x.fillRect(0, 0, this.w, this.h); this.fn && this.fn(x, this.w, this.h, this); this.t.needsUpdate = true; }
   text(s, x, y, size, weight = 600, color = '#17211d', max = this.w - x - 40, lh = 1.3) { const c = this.x; c.font = `${weight} ${size}px Overpass, Arial`; c.fillStyle = color; c.textBaseline = 'alphabetic'; let l = ''; for (const w of String(s).split(' ')) { if (c.measureText(l + w).width > max && l) { c.fillText(l, x, y); y += size * lh; l = ''; } l += w + ' '; } c.fillText(l, x, y); return y + size * lh; }
-  button(s, x, y, w, h, cb, main) { const b = { x, y, w, h, cb }, on = [...this.hov.values()].some(q => q && q.x === x && q.y === y), c = this.x; this.btns.push(b); c.fillStyle = main ? (on ? '#0a5c40' : '#00784d') : on ? '#cfe5db' : '#eaf1ed'; c.fillRect(x, y, w, h); this.text(s, x + 26, y + h / 2 + 12, 34, 700, main ? '#fff' : '#17211d', w - 40, 1.1); }
+  button(s, x, y, w, h, cb, main) { const b = { x, y, w, h, cb, say: this.say }, on = [...this.hov.values()].some(q => q && q.x === x && q.y === y), c = this.x; this.btns.push(b); c.fillStyle = main ? (on ? '#0a5c40' : '#00784d') : on ? '#cfe5db' : '#eaf1ed'; c.fillRect(x, y, w, h); this.text(s, x + 26, y + h / 2 + 12, 34, 700, main ? '#fff' : '#17211d', w - 40, 1.1); }
   face(p, y = 0) { this.mesh.position.copy(p); const h = cam.getWorldPosition(_v1); this.mesh.lookAt(h.x, lerp(p.y, h.y, .8), h.z); }
 }
 const coach3 = new Panel(.66, .4), talk3 = new Panel(.86, .5), menu3 = new Panel(1.1, .78, 1000), cap3 = new Panel(.86, .1); cap3.mesh.material.opacity = .94;
@@ -190,21 +188,21 @@ class Session {
   is(id) { return !!this.done[id]; }
   complete(id, q = 1, m = [], note = '') {
     if (this.done[id] || this.over) return; this.done[id] = { t: this.t, q: clamp(q), m, note }; hands().forEach(h => h.buzz(.7, 60));
-    if (!this.cert) { Snd.good(); hud.toast(note || this.def.steps.find(s => s.id === id).done || 'Done.', q >= .7 ? 'good' : 'fix'); } this.refresh();
+    if (!this.cert) { const tx = note || this.def.steps.find(s => s.id === id).done || 'Done.'; Snd.good(); hud.toast(tx, q >= .7 ? 'good' : 'fix'); Voice.say('coach', tx); } this.refresh();
   }
-  mistake(text, sev = .12, crit = false) { if (this.over || this.errs.some(e => e.text === text && this.t - e.t < 6)) return; this.errs.push({ t: this.t, text, sev, crit }); hands().forEach(h => h.buzz(1, 160)); if (!this.cert) { Snd.bad(); hud.toast(text, 'bad'); Snd.speak(text); } }
+  mistake(text, sev = .12, crit = false) { if (this.over || this.errs.some(e => e.text === text && this.t - e.t < 6)) return; this.errs.push({ t: this.t, text, sev, crit }); hands().forEach(h => h.buzz(1, 160)); if (!this.cert) { Snd.bad(); hud.toast(text, 'bad'); Voice.say('coach', text, { urgent: true }); } }
   after(s, fn) { this.timers.push({ at: this.t + s, fn }); }
-  say(who, text, d) { const p = who === 'pt' ? this.w.pt : who === 'hp' ? this.w.hp : null, n = p ? p.name : who; hud.caption(n, text); if (p) p.talk = Math.min(5, .5 + text.length * .055); Snd.speak(text, p ? (p.P.fem ? 1.2 : .85) : 1, 1.08); }
+  say(who, text) { const w = this.w, p = who === 'pt' ? w.pt : who === 'hp' ? w.hp : null, n = p ? p.name : '911', id = p ? p.P.id : 'call'; this.quiet = 0; Voice.say(id, text, { person: p, phone: !p, at: p ? null : w.hp.at('wristR', V()), if: () => S === this, show: d => hud.caption(n, text, d ? d * 1000 + 500 : undefined) }); }
   ask(who, opts) {
     if (this.talk) this.talk = null; const o = opts.map(v => ({ ...v })); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
-    o.forEach(v => v.pick = () => { this.closeTalk(); hud.caption('You', v.t); v.f(this); this.refresh(); }); this.talk = { who, opts: o }; hud.talk(this.talk);
+    o.forEach(v => v.pick = () => { Voice.hush(); this.closeTalk(); hud.caption('You', v.t); v.f(this); this.refresh(); }); this.talk = { who, opts: o }; hud.talk(this.talk);
   }
   closeTalk() { this.talk = null; hud.talk(null); }
   refresh() { hud.coach(); }
   tick(dt) {
-    if (!this.live) return; this.t += dt; for (const q of this.timers.filter(q => q.at <= this.t)) { this.timers.splice(this.timers.indexOf(q), 1); if (!this.over) q.fn(); } if (!this.over) this.def.tick(this, dt); hud.time();
+    if (!this.live) return; this.t += dt; for (const q of this.timers.filter(q => q.at <= this.t)) { this.timers.splice(this.timers.indexOf(q), 1); if (!this.over) q.fn(); } if (!this.over) this.def.tick(this, dt); hud.time(); /* people speak up on their own when it is quiet */ this.quiet = Voice.busy() || this.talk ? 0 : (this.quiet || 0) + dt; if (this.quiet > (this.cert ? 7 : 11) && !this.over && this.def.idle) { const L = this.def.idle.filter(l => !this.mem['i' + l[1]] && l[2](this)); if (L.length) { const l = L[Math.floor(Math.random() * L.length)]; this.mem['i' + l[1]] = 1; this.say(l[0], l[1]); } else this.quiet = 0; }
   }
-  async skip(text, fn) { this.live = false; this.closeTalk(); hands().forEach(drop); await fadeTo(1, 700); $('#jump').textContent = text; $('#jump').hidden = false; hud.caption('', text, 3000); fn(); await new Promise(r => setTimeout(r, 1900)); $('#jump').hidden = true; await fadeTo(0, 700); this.live = true; this.refresh(); }
+  async skip(text, fn) { this.live = false; this.closeTalk(); hands().forEach(drop); await fadeTo(1, 700); $('#jump').textContent = text; $('#jump').hidden = false; hud.caption('', text, 3000); Voice.stop(); Voice.say('coach', 'five minutes later'); fn(); await new Promise(r => setTimeout(r, 1900)); $('#jump').hidden = true; await fadeTo(0, 700); this.live = true; this.refresh(); }
   score() {
     const st = this.steps(), k = this.cert ? 1 : 2; let w = 0, a = 0, b = 0; const rows = st.map(s => { const d = this.done[s.id], T = s.target * k, r = d ? clamp(1 - (d.t - T) / (T * 1.5)) : 0; w += s.w; a += s.w * (d ? d.q : 0); b += s.w * r; return { id: s.id, label: s.label, skill: s.skill, crit: !!s.crit, target: T, t: d ? +d.t.toFixed(1) : null, q: d ? +d.q.toFixed(2) : 0, r: +r.toFixed(2), m: d ? d.m : [], note: d ? d.note : '' }; });
     const saf = this.lost ? 0 : clamp(1 - this.errs.reduce((x, e) => x + e.sev, 0)); return { rows, tech: Math.round(a / w * 100), resp: Math.round(b / w * 100), safe: Math.round(saf * 100), total: Math.round((a / w * .55 + b / w * .3 + saf * .15) * 100) };
@@ -212,7 +210,7 @@ class Session {
   async finish(ok, line) {
     if (this.over) return; this.over = true; this.closeTalk(); if (ok) Snd.siren(); this.lost = !ok; const s = this.score(), miss = s.rows.some(r => r.crit && r.t === null), bad = this.errs.some(e => e.crit), total = ok ? s.total : Math.min(s.total, 49);
     this.rec = { v: 1, when: this.when, scen: this.id, mode: this.mode, input: this.input, dur: +this.t.toFixed(1), ok, line, score: total, tech: s.tech, resp: s.resp, safe: s.safe, pass: this.cert && ok && !miss && !bad && total >= PASS, miss, bad, fps: this.input === 'VR' && pace.time > 3 ? Math.round(pace.all / pace.time) : null, steps: s.rows, errs: this.errs.map(e => ({ t: +e.t.toFixed(1), text: e.text, crit: e.crit })), extra: this.def.extra?.(this) || [] };
-    Store.add(this.rec); hud.coach(); hud.caption('', line, 5200); await new Promise(r => setTimeout(r, 3600)); if (S !== this) return; this.live = false; Snd.stopAll(); if (inVR()) menuVR('result', this.rec); else App.results(this.rec);
+    Store.add(this.rec); hud.coach(); Voice.say('coach', !ok ? 'result lost' : !this.cert ? 'result train' : this.rec.pass ? 'result pass' : 'result miss'); hud.caption('', line, 5200); await new Promise(r => setTimeout(r, 5200)); if (S !== this) return; this.live = false; Snd.stopAll(); if (inVR()) menuVR('result', this.rec); else App.results(this.rec);
   }
 }
 const PASS = 80;
@@ -224,14 +222,14 @@ const hud = {
   caption(who, t, ms) { const e = $('#caption'); e.replaceChildren(); if (who) { const b = document.createElement('b'); b.textContent = who; e.append(b, ' '); } e.append(t); e.hidden = false; clearTimeout(this.ct); const d = ms || 2200 + t.length * 45; this.ct = setTimeout(() => e.hidden = true, d); if (inVR()) { cap3.set((x, w, h, p) => { x.fillStyle = '#13201b'; x.fillRect(0, 0, w, h); x.font = '700 32px Overpass, Arial'; let s = 32; const f = (who ? who + ': ' : '') + t; while (x.measureText(f).width > w - 50 && s > 17) x.font = `700 ${--s}px Overpass, Arial`; x.fillStyle = '#fff'; x.textAlign = 'center'; x.fillText(f, w / 2, h / 2 + s * .35); x.textAlign = 'left'; }); cap3.until = performance.now() + d; } },
   stations() { const n = $('#stations'); if (!S) return; n.replaceChildren(...S.def.stations.map((s, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = s.n; b.title = `Key ${i + 1}`; b.setAttribute('aria-pressed', S.station === s); b.onclick = () => goTo(s); return b; })); },
   talk(q) {
-    const e = $('#talk'); e.hidden = !q; if (!q) { talk3.hide(); return; } $('#talkwho').textContent = 'Say to ' + q.who; $('#talklist').replaceChildren(...q.opts.map((o, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${i + 1}. ${o.t}`; b.onclick = o.pick; return b; }));
-    if (inVR()) { talk3.set((x, w, h, p) => { x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 84); p.text('Say to ' + q.who, 34, 56, 38, 800, '#fff'); q.opts.forEach((o, i) => p.button(o.t, 30, 106 + i * 144, w - 60, 128, o.pick)); }); talk3.face(ahead(.95, 0, -.12)); }
+    const e = $('#talk'); e.hidden = !q; if (!q) { talk3.hide(); return; } $('#talkwho').textContent = 'Say to ' + q.who; $('#talklist').replaceChildren(...q.opts.map((o, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${i + 1}. ${o.t}`; b.onclick = o.pick; b.onpointerenter = () => Voice.read(o.t); b.onpointerleave = () => Voice.hush(); return b; }));
+    if (inVR()) { talk3.set((x, w, h, p) => { x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 84); p.text('Say to ' + q.who, 34, 56, 38, 800, '#fff'); q.opts.forEach((o, i) => { p.say = o.t; p.button(o.t, 30, 106 + i * 144, w - 60, 128, o.pick); }); p.say = null; }); talk3.face(ahead(.95, 0, -.12)); }
   },
   coach() {
     const e = $('#coach'); if (!S) { e.hidden = true; coach3.hide(); return; } const t = !S.cert && !S.over && S.live, s = t && !S.mem.wait && S.next(); e.hidden = !s; $('#held').hidden = !desk.held || inVR(); if (desk.held) { $('#heldname').textContent = desk.held.name; const u = S.def.useLabel?.(S, desk.held); $('#usebtn').hidden = !u; if (u) $('#usebtn').textContent = u + ' (E)'; }
     if (!s) { coach3.hide(); return; } const how = inVR() ? s.vr : s.desk, h = typeof how === 'function' ? how(S) : how, all = S.steps(), i = all.indexOf(s);
     $('#cstep').textContent = `Step ${i + 1} of ${all.length}`; $('#ctitle').textContent = s.label; $('#chow').textContent = h; $('#cwhy').textContent = s.why; $('#cbar').style.width = i / all.length * 100 + '%';
-    if (this.spoken !== S.when + s.id) { this.spoken = S.when + s.id; if (!S.talk) setTimeout(() => S && S.next() === s && Snd.speak(s.label + '. ' + h), 700); }
+    if (this.spoken !== S.when + s.id) { this.spoken = S.when + s.id; const me = S; Voice.say('coach', `step ${S.id} ${s.id} ${inVR() ? 'vr' : 'screen'}`, { step: true, if: () => S === me && S.live && S.next() === s }); }
     if (inVR()) { const fb = this.fb && performance.now() - this.fb.at < 4500 ? this.fb : null; coach3.set((x, w, hh, p) => { x.fillStyle = '#00784d'; x.fillRect(0, 0, w, 14); x.fillStyle = '#ff6a2b'; x.fillRect(0, 0, w * i / all.length, 14); p.text(`Step ${i + 1} of ${all.length}`, 34, 62, 26, 600, '#4b5a54'); let y = p.text(s.label, 34, 112, 44, 800); y = p.text(h, 34, y + 4, 30, 600); p.text(s.why, 34, y + 8, 25, 500, '#4b5a54'); if (fb) { x.fillStyle = fb.k === 'bad' ? '#b3261e' : fb.k === 'fix' ? '#8a5200' : '#00784d'; x.fillRect(0, hh - 76, w, 76); p.text(fb.t, 34, hh - 32, 24, 700, '#fff', w - 60, 1.1); } }); const c = W.pt.at(S.def.look || 'breast', V()), hd = cam.getWorldPosition(V()), d = c.clone().sub(hd); d.y = 0; const L = d.length(); d.normalize(); coach3.face(hd.clone().addScaledVector(d, clamp(L + .15, .85, 1.35)).add(V(d.z, 0, -d.x).multiplyScalar(.62)).setY(clamp(hd.y - .02, .75, 1.65))); if (fb) { clearTimeout(this.ft); this.ft = setTimeout(() => S && this.coach(), 4600); } }
   },
   hover() { const e = $('#tip'), o = M.over; let t = ''; if (S && S.live && !S.over && !inVR() && !M.look && M.seen && !S.talk) { if (o?.item) t = o.item.name; else if (o?.hot) t = o.hot.name; else if (o?.body) t = o.body.person === W.hp ? W.hp.name : S.def.zone?.(o.body) || W.pt.name; } if (t) { if (e.textContent !== t) e.textContent = t; e.style.transform = `translate(${M.px + 16}px,${M.py + 18}px)`; } e.hidden = !t; el.style.cursor = t ? 'pointer' : M.look ? 'grabbing' : App.view === 'sim' ? 'grab' : 'default'; }
@@ -262,7 +260,7 @@ function frame() {
   if (inVR()) { pace.n++; pace.t += real; if (S?.live) { pace.all++; pace.time += real; } if (pace.t > 2) { if (LITE && pace.n / pace.t < 62) pace.gap = 9; pace.n = pace.t = 0; } }
   if (LITE && ++pace.k % (inVR() ? pace.gap : 2) === 0) sun.shadow.needsUpdate = true;
   if (inVR()) vrTick(dt); else if (App.view === 'sim') deskTick(dt); else { homeT += dt; const H = SCEN[W.id].hero, a = Math.sin(homeT * .13) * .16; const p = V(...H[0]), l = V(...H[1]); p.sub(l).applyAxisAngle(V(0, 1, 0), a).add(l); rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); cam.position.copy(p); cam.lookAt(l); }
-  const eye = cam.getWorldPosition(V()); W.pt.tick(dt, eye); W.hp.tick(dt, App.view === 'sim' ? eye : W.pt.at('mouth', V())); W.g.updateMatrixWorld(true);
+  const eye = cam.getWorldPosition(V()); Snd.listen(cam); W.pt.tick(dt, eye); W.hp.tick(dt, App.view === 'sim' ? eye : W.pt.at('mouth', V())); W.g.updateMatrixWorld(true);
   SCEN[W.id].always?.(W, dt, t); if (S) S.tick(real); markTick(t); hud.hover();
   const n = new Date(); W.clock.set(n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds() + (S?.mem.jump || 0)); W.flames?.forEach((f, i) => f.scale.set(1, 1 + .14 * Math.sin(t * 11 + i) + .08 * Math.sin(t * 23), 1));
   R.render(scene, cam);

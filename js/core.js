@@ -8,6 +8,15 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/* models, pictures and voices travel in a few big files; without them the separate files are used */
+const Assets = {
+  map: null, u(p) { return this.map?.[p] || p; },
+  async load(bar) {
+    let ix; try { const r = await fetch('packs/index.json?v=2'); if (!r.ok) return; ix = await r.json(); } catch { return; } const total = ix.packs.reduce((a, p) => a + p[1], 0); let got = 0; const T = { webp: 'image/webp', mp3: 'audio/mpeg', json: 'application/json', glb: 'model/gltf-binary' };
+    const bufs = await Promise.all(ix.packs.map(async ([n]) => { const r = await fetch('packs/' + n); if (!r.ok) throw new Error(n); const rd = r.body.getReader(), c = []; for (; ;) { const { done, value } = await rd.read(); if (done) break; c.push(value); got += value.length; bar && bar(got / total); } return new Blob(c); }));
+    this.map = {}; for (const [p, k, a, n] of ix.files) this.map[p] = URL.createObjectURL(bufs[k].slice(a, a + n, T[p.split('.').pop()] || 'application/octet-stream'));
+  }
+};
 let _seed = 7;
 const rnd = (a = 1, b) => { _seed = (_seed * 16807) % 2147483647; const r = _seed / 2147483647; return b === undefined ? r * a : a + r * (b - a); };
 
@@ -201,51 +210,3 @@ function sculpt(list, lo, hi, h, aoF) {
   geo.setIndex(I); return geo;
 }
 
-/* ---------- sound: everything is synthesised, no files ---------- */
-const Snd = {
-  ctx: null, on: true, voice: true, loops: {},
-  start() {
-    if (this.ctx) { this.ctx.resume(); return; }
-    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-    const c = this.ctx; this.out = c.createGain(); this.out.gain.value = this.on ? .8 : 0; this.out.connect(c.destination);
-    this.nb = c.createBuffer(1, c.sampleRate * 3, c.sampleRate); const d = this.nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  },
-  mute(m) { this.on = !m; if (this.out) this.out.gain.value = m ? 0 : .8; if (m && window.speechSynthesis) speechSynthesis.cancel(); },
-  noise(dur, freq, q, vol, type = 'bandpass', to = freq, att = .005) {
-    if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.nb; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
-    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + att); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 2); s.stop(t + dur + .05);
-  },
-  tone(freq, dur, vol, type = 'sine', to = freq, delay = 0) {
-    if (!this.ctx) return; const c = this.ctx, t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
-    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + .05);
-  },
-  good() { this.tone(660, .16, .12); this.tone(990, .3, .1, 'sine', 990, .09); },
-  bad() { this.tone(196, .32, .16, 'triangle', 150); },
-  click() { this.noise(.05, 3200, 2, .5); this.tone(1400, .04, .12, 'square', 700); },
-  thump(p = 1) { this.tone(120, .16, .5 * p, 'sine', 48); this.noise(.09, 500, .7, .35 * p, 'lowpass'); },
-  cloth() { this.noise(.28, 1500, .6, .12, 'bandpass', 700, .05); },
-  velcro() { this.noise(.4, 3600, .8, .22, 'bandpass', 5200, .03); },
-  tick() { this.noise(.03, 2400, 4, .2); },
-  cough() { for (let i = 0; i < 2; i++) setTimeout(() => { this.noise(.2, 900, 1.2, .5, 'bandpass', 380); this.tone(190, .15, .14, 'sawtooth', 110); }, i * 330); },
-  gasp() { this.noise(.9, 700, 1.4, .34, 'bandpass', 2300, .35); },
-  choke() { this.noise(.22, 420, 5, .22, 'bandpass', 260); },
-  breath(wheeze, inhale) { this.noise(inhale ? .8 : 1.1, inhale ? 1100 : 750, 1.1, .035 + wheeze * .03, 'bandpass', inhale ? 1500 : 480, .3); if (wheeze > .15) { this.tone(inhale ? 520 : 430, .9, .022 * wheeze, 'sawtooth', inhale ? 610 : 370); this.tone(inhale ? 705 : 590, .8, .016 * wheeze, 'sawtooth', inhale ? 760 : 520, .08); } },
-  beat() { this.tone(62, .12, .16, 'sine', 42); this.tone(54, .12, .1, 'sine', 38, .16); },
-  siren() { for (let i = 0; i < 6; i++) this.tone(i % 2 ? 960 : 640, .62, .02 + i * .006, 'triangle', i % 2 ? 640 : 960, i * .6); },
-  loop(name, freq, q, vol, tone) {
-    if (!this.ctx || this.loops[name]) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.nb; s.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; g.gain.linearRampToValueAtTime(vol, c.currentTime + .6);
-    s.connect(f).connect(g).connect(this.out); s.start(); const n = [s];
-    if (tone) { const o = c.createOscillator(), og = c.createGain(); o.type = 'sawtooth'; o.frequency.value = tone; og.gain.value = .16; o.connect(og).connect(g); o.start(); n.push(o); }
-    this.loops[name] = { g, n };
-  },
-  stop(name, t = .5) { const l = this.loops[name]; if (!l) return; delete this.loops[name]; const c = this.ctx; l.g.gain.cancelScheduledValues(c.currentTime); l.g.gain.setTargetAtTime(0, c.currentTime, t / 3); l.n.forEach(n => n.stop(c.currentTime + t * 2)); },
-  stopAll() { Object.keys(this.loops).forEach(k => this.stop(k)); if (window.speechSynthesis) speechSynthesis.cancel(); },
-  speak(text, pitch = 1, rate = 1.05) {
-    if (!this.on || !this.voice || !window.speechSynthesis) return;
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.pitch = pitch; u.rate = rate; u.volume = .9; speechSynthesis.speak(u); } catch { /* no voice on this device */ }
-  }
-};
