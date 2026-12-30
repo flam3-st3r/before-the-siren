@@ -6,8 +6,8 @@
 <meta name="claude:search" content="Before the Siren is a virtual reality first aid simulator. A person treats a severe allergic reaction, a choking adult or a bleeding leg wound in a 3D scene, with a VR headset or a mouse. Training Mode coaches each step, Certification Mode is timed with no help, and a performance dashboard shows technique, response time and progress. Also known as a first aid VR trainer or emergency simulation.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/style.css?v=2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Caveat:wght@700&display=swap">
+<link rel="stylesheet" href="css/style.css?v=3">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body class="home">
@@ -38,7 +38,7 @@
     <div class="tools"><button type="button" id="voice" aria-pressed="true">Voice</button><button type="button" id="sound" aria-pressed="true">Sound</button><button type="button" id="leave">Leave</button></div>
   </header>
   <section id="coach" hidden aria-live="polite">
-    <div class="bar"><i id="cbar"></i></div><p id="cstep"></p><h2 id="ctitle"></h2><p id="chow"></p><p id="cwhy"></p>
+    <div class="bar"><i id="cbar"></i></div><p id="ccount"></p><p id="cstep"></p><h2 id="ctitle"></h2><p id="chow"></p><p id="cwhy"></p>
   </section>
   <p id="toast" role="status" hidden></p>
   <div id="low">
@@ -59,7 +59,7 @@ const fail = m => { const e = document.getElementById('loaderr'); e.hidden = fal
 try {
   const [T, a, b, c] = await Promise.all([import('three'), import('three/addons/geometries/RoundedBoxGeometry.js'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/RGBELoader.js')]);
   window.THREE = T; window.RoundedBoxGeometry = a.RoundedBoxGeometry; window.GLTFLoader = b.GLTFLoader; window.RGBELoader = c.RGBELoader;
-  for (const s of ['core', 'lines', 'audio', 'people', 'world', 'rooms', 'sim', 'scenarios', 'dashboard', 'app']) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = `js/${s}.js?v=2`; e.onload = ok; e.onerror = () => no(new Error(s)); document.body.append(e); });
+  for (const s of ['core', 'lines', 'audio', 'people', 'world', 'rooms', 'sim', 'scenarios', 'dashboard', 'app']) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = `js/${s}.js?v=3`; e.onload = ok; e.onerror = () => no(new Error(s)); document.body.append(e); });
 } catch (e) { console.error(e); fail('The 3D library could not load. Check the internet connection and reload the page.'); }
 </script>
 </body>

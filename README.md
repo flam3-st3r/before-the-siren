@@ -32,6 +32,7 @@ It needs internet every time you open it: the first load is about 33 MB, and the
 | Put down | `Q` | Let go of the grip |
 | Move | Keys 1 to 4, or WASD | Left or right stick, or walk |
 | Kneel | Choose "Kneel beside" | Kneel, or press B / Y |
+| Heimlich | Stand right behind, press above the belly button, flick up | Stand right behind, hold both grips on the belly, pull in and up |
 
 ## The three emergencies
 
@@ -59,7 +60,7 @@ Target times, score weights and how fast each patient gets worse are design choi
 
 ## Voices
 
-Every line is spoken and shown as text. Point at an answer to hear it read aloud. The Voice button turns speech off.
+Every line is spoken, and the panel shows exactly the words that are said. Point at an answer to hear it read aloud. The Voice button turns speech off.
 
 ## Files
 
